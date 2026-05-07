@@ -140,8 +140,6 @@ const inputStyle = {
 };
 
 export default function App() {
-  const [apiKey, setApiKey] = useState(() => sessionStorage.getItem("dvf_key") || "");
-  const [showKeyInput, setShowKeyInput] = useState(() => !sessionStorage.getItem("dvf_key"));
   const [niche, setNiche] = useState("montage vidéo");
   const [selling, setSelling] = useState("Une offre / un service");
   const [platform, setPlatform] = useState("Instagram");
@@ -154,23 +152,7 @@ export default function App() {
   const [result, setResult] = useState(null);
   const resultRef = useRef(null);
 
-  const saveKey = () => {
-    if (apiKey.trim().startsWith("sk-")) {
-      sessionStorage.setItem("dvf_key", apiKey.trim());
-      setShowKeyInput(false);
-      setError("");
-    } else {
-      setError("La clé API doit commencer par sk-. Tu la trouveras sur console.anthropic.com.");
-    }
-  };
-
   const handleSubmit = async () => {
-    const key = sessionStorage.getItem("dvf_key");
-    if (!key) {
-      setShowKeyInput(true);
-      setError("Ajoute d'abord ta clé API Anthropic.");
-      return;
-    }
     if (!niche.trim() || !formatText.trim()) {
       setError("Remplis au minimum ta niche et le format à décoder.");
       return;
@@ -188,14 +170,9 @@ ${pastSuccess.trim() ? `Ce qui a déjà marché chez moi : ${pastSuccess}` : ""}
 Analyse ce format et réponds uniquement en JSON valide.`;
 
     try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
+      const res = await fetch("/api/analyze", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": key,
-          "anthropic-version": "2023-06-01",
-          "anthropic-dangerous-direct-browser-access": "true",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "claude-sonnet-4-20250514",
           max_tokens: 4000,
@@ -206,12 +183,7 @@ Analyse ce format et réponds uniquement en JSON valide.`;
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        if (res.status === 401) {
-          sessionStorage.removeItem("dvf_key");
-          setShowKeyInput(true);
-          throw new Error("Clé API invalide. Vérifie-la sur console.anthropic.com.");
-        }
-        throw new Error(errData?.error?.message || `Erreur ${res.status}`);
+        throw new Error(errData?.error?.message || errData?.error || `Erreur ${res.status}`);
       }
 
       const data = await res.json();
@@ -246,7 +218,6 @@ Analyse ce format et réponds uniquement en JSON valide.`;
         minHeight: "100vh", background: "#09090b", fontFamily: "'DM Sans', sans-serif",
         padding: "0 16px 80px"
       }}>
-        {/* Header */}
         <header style={{
           maxWidth: 760, margin: "0 auto", paddingTop: 48, paddingBottom: 12, textAlign: "center"
         }}>
@@ -273,50 +244,7 @@ Analyse ce format et réponds uniquement en JSON valide.`;
         </header>
 
         <main style={{ maxWidth: 760, margin: "0 auto" }}>
-
-          {/* API Key */}
-          {showKeyInput && (
-            <Card style={{ marginTop: 24, borderColor: "#a78bfa33" }}>
-              <SectionTitle icon="🔑" text="Connexion à l'IA" />
-              <p style={{ fontSize: 13, color: "#71717a", marginBottom: 12, lineHeight: 1.6 }}>
-                Cette app utilise l'API Claude d'Anthropic. Ta clé reste dans ton navigateur (sessionStorage) et n'est jamais stockée ailleurs.
-                Récupère-la sur{" "}
-                <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer"
-                  style={{ color: "#a78bfa", textDecoration: "underline" }}>
-                  console.anthropic.com
-                </a>.
-              </p>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="sk-ant-..." style={{ ...inputStyle, flex: 1 }}
-                  onKeyDown={(e) => e.key === "Enter" && saveKey()}
-                />
-                <button onClick={saveKey} style={{
-                  padding: "10px 20px", background: "#7c3aed", color: "#fff", border: "none",
-                  borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
-                  fontFamily: "'DM Sans', sans-serif", whiteSpace: "nowrap"
-                }}>Connecter</button>
-              </div>
-            </Card>
-          )}
-
-          {!showKeyInput && (
-            <div style={{
-              maxWidth: 760, margin: "24px auto 0", display: "flex", justifyContent: "flex-end"
-            }}>
-              <button onClick={() => { sessionStorage.removeItem("dvf_key"); setApiKey(""); setShowKeyInput(true); }}
-                style={{
-                  background: "none", border: "1px solid #27272a", borderRadius: 6, padding: "4px 12px",
-                  color: "#52525b", fontSize: 11, cursor: "pointer", fontFamily: "'DM Mono', monospace"
-                }}>
-                Changer de clé API
-              </button>
-            </div>
-          )}
-
-          {/* Form */}
-          <Card style={{ marginTop: 16 }}>
+          <Card style={{ marginTop: 32 }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div>
                 <label style={lbl}>Ta niche</label>
@@ -382,7 +310,6 @@ Analyse ce format et réponds uniquement en JSON valide.`;
             </button>
           </Card>
 
-          {/* Results */}
           {result && d && (
             <div ref={resultRef} style={{ marginTop: 40, animation: "fadeUp .6s ease-out" }}>
               <Card>
