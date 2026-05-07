@@ -151,6 +151,10 @@ export default function App() {
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const resultRef = useRef(null);
+  const [followUp, setFollowUp] = useState("");
+  const [followUpLoading, setFollowUpLoading] = useState(false);
+  const [followUpHistory, setFollowUpHistory] = useState([]);
+  const followUpRef = useRef(null);
 
   const handleSubmit = async () => {
     if (!niche.trim() || !formatText.trim()) {
@@ -160,6 +164,8 @@ export default function App() {
     setLoading(true);
     setError("");
     setResult(null);
+    setFollowUpHistory([]);
+    setFollowUp("");
 
     const userMsg = `Niche : ${niche}
 Ce que je vends : ${selling}
@@ -202,6 +208,65 @@ Analyse ce format et réponds uniquement en JSON valide.`;
 
   const d = result?.decoded_format;
 
+  const FOLLOW_UP_SYSTEM = `Tu es un expert en stratégie de contenu vidéo courte. On vient d'analyser un format viral pour un créateur. Tu dois répondre de manière concrète, actionnable et adaptée à sa niche. Réponds en français, de manière structurée mais naturelle (pas de JSON). Utilise des paragraphes clairs. Sois précis et donne des exemples concrets.`;
+
+  const handleFollowUp = async (question) => {
+    const q = question || followUp.trim();
+    if (!q || !result) return;
+    setFollowUpLoading(true);
+    setFollowUp("");
+
+    const context = `Contexte de l'analyse précédente :
+- Niche : ${niche}
+- Ce que je vends : ${selling}
+- Plateforme : ${platform}
+- Format analysé : ${formatText}
+- Nom du format détecté : ${result.decoded_format?.format_name}
+- Type de contenu : ${result.decoded_format?.content_type}
+- Hook principal : ${result.decoded_format?.main_hook_type}
+- Promesse : ${result.decoded_format?.main_promise}
+- Adaptations proposées : ${result.adaptations?.map((a, i) => `${i + 1}. ${a.title} — ${a.angle}`).join("; ")}
+${pastSuccess.trim() ? `- Ce qui a déjà marché chez moi : ${pastSuccess}` : ""}
+
+Question de l'utilisateur : ${q}`;
+
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 2000,
+          system: FOLLOW_UP_SYSTEM,
+          messages: [{ role: "user", content: context }],
+        }),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || errData?.error || "Erreur");
+      }
+
+      const data = await res.json();
+      const text = data.content?.map((b) => b.text || "").join("") || "";
+      setFollowUpHistory((prev) => [...prev, { question: q, answer: text }]);
+      setTimeout(() => followUpRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }), 200);
+    } catch (e) {
+      console.error(e);
+      setFollowUpHistory((prev) => [...prev, { question: q, answer: "Une erreur est survenue. Réessaie dans quelques secondes." }]);
+    } finally {
+      setFollowUpLoading(false);
+    }
+  };
+
+  const QUICK_QUESTIONS = [
+    "Donne-moi un script complet pour l'adaptation n°1",
+    "Comment je filme ça avec juste un iPhone ?",
+    "Propose 5 hooks alternatifs pour ma niche",
+    "Comment adapter ce format en carrousel ?",
+    "Quelle légende / CTA écrire pour ce format ?",
+  ];
+
   return (
     <>
       <style>{`
@@ -212,6 +277,7 @@ Analyse ce format et réponds uniquement en JSON valide.`;
         textarea:focus, input:focus, select:focus { outline: none; border-color: #a78bfa !important; box-shadow: 0 0 0 2px #a78bfa22; }
         @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+        @keyframes spin { to { transform: rotate(360deg); } }
       `}</style>
 
       <div style={{
@@ -424,6 +490,87 @@ Analyse ce format et réponds uniquement en JSON valide.`;
                 Cette analyse porte sur les mécanismes du format (hook, structure, preuve, curiosité…), pas sur l'algorithme des plateformes.
                 Les scores et recommandations sont des estimations qualitatives, pas des prédictions de performance.
               </p>
+
+              {/* Follow-up section */}
+              <div ref={followUpRef} style={{ marginTop: 48 }}>
+                <Card style={{ borderColor: "#a78bfa22" }}>
+                  <SectionTitle icon="💬" text="Creuser une idée" />
+                  <p style={{ fontSize: 13, color: "#71717a", marginBottom: 16, lineHeight: 1.6 }}>
+                    Pose une question pour approfondir l'analyse, développer une adaptation ou obtenir un script.
+                  </p>
+
+                  {/* Quick questions */}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+                    {QUICK_QUESTIONS.map((q, i) => (
+                      <button key={i} onClick={() => handleFollowUp(q)}
+                        disabled={followUpLoading}
+                        style={{
+                          padding: "6px 14px", borderRadius: 8, border: "1px solid #27272a",
+                          background: "#09090b", color: "#a1a1aa", fontSize: 12, cursor: "pointer",
+                          fontFamily: "'DM Sans', sans-serif", transition: "all .2s",
+                          opacity: followUpLoading ? 0.5 : 1,
+                        }}>
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Free text input */}
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input value={followUp} onChange={(e) => setFollowUp(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && handleFollowUp()}
+                      placeholder="Pose ta question ici…"
+                      disabled={followUpLoading}
+                      style={{ ...inputStyle, flex: 1 }} />
+                    <button onClick={() => handleFollowUp()} disabled={followUpLoading || !followUp.trim()}
+                      style={{
+                        padding: "10px 20px", background: followUpLoading ? "#27272a" : "#7c3aed",
+                        color: followUpLoading ? "#71717a" : "#fff", border: "none", borderRadius: 8,
+                        fontSize: 13, fontWeight: 600, cursor: followUpLoading ? "wait" : "pointer",
+                        fontFamily: "'DM Sans', sans-serif", whiteSpace: "nowrap", transition: "all .2s"
+                      }}>
+                      {followUpLoading ? "…" : "Envoyer"}
+                    </button>
+                  </div>
+                </Card>
+
+                {/* Follow-up answers */}
+                {followUpHistory.map((item, i) => (
+                  <Card key={i} style={{ marginTop: 16, animation: "fadeUp .5s ease-out" }}>
+                    <div style={{
+                      fontSize: 13, fontWeight: 600, color: "#a78bfa", marginBottom: 10,
+                      fontFamily: "'DM Sans', sans-serif", display: "flex", alignItems: "center", gap: 8
+                    }}>
+                      <span style={{
+                        width: 22, height: 22, borderRadius: 6, background: "#a78bfa18",
+                        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11
+                      }}>?</span>
+                      {item.question}
+                    </div>
+                    <div style={{
+                      fontSize: 14, color: "#d4d4d8", lineHeight: 1.7, whiteSpace: "pre-wrap",
+                      padding: "12px 16px", background: "#09090b", borderRadius: 8,
+                      borderLeft: "2px solid #a78bfa33"
+                    }}>
+                      {item.answer}
+                    </div>
+                  </Card>
+                ))}
+
+                {followUpLoading && (
+                  <Card style={{ marginTop: 16 }}>
+                    <div style={{
+                      display: "flex", alignItems: "center", gap: 10, color: "#71717a", fontSize: 13,
+                    }}>
+                      <span style={{
+                        width: 16, height: 16, border: "2px solid #a78bfa44", borderTopColor: "#a78bfa",
+                        borderRadius: "50%", animation: "spin 1s linear infinite", display: "inline-block"
+                      }} />
+                      Réflexion en cours…
+                    </div>
+                  </Card>
+                )}
+              </div>
             </div>
           )}
         </main>
